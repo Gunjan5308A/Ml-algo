@@ -1,58 +1,66 @@
-from sklearn.linear_model import LinearRegression
+
+#============================================== Linear Regression with Gradient Descent ==============================================
+
+def train_linear_model_with_gd(
+    X_train,
+    y_train,
+    lr=0.01,
+    epochs=1000
+):
+    code = f"""
 import numpy as np
 
-
-
-
-class linear_reg_with_gd:
-    def __init__(self, X_train, y_train, lr, epochs):
-        self.X_train = X_train
-        self.y_train = y_train
+class LinearRegressionGD:
+    def __init__(self, lr={lr}, epochs={epochs}):
         self.lr = lr
         self.epochs = epochs
+        self.w = None
+        self.b = None
 
-        self.w = np.random.rand(len(self.X_train[0]), 1)
-        self.b = np.random.rand(1)
+    def fit(self, X_train, y_train):
+        X_train = np.asarray(X_train)
+        y_train = np.asarray(y_train).reshape(-1, 1)
+
+        n_samples, n_features = X_train.shape
+
+        self.w = np.random.rand(n_features, 1)
+        self.b = np.zeros((1,))
 
         for i in range(self.epochs):
-            y_pred = self.X_train @ self.w + self.b
-            error = y_pred - self.y_train
+            y_pred = X_train @ self.w + self.b
+            error = y_pred - y_train
 
-        dw = (1 / len(self.X_train)) * (self.X_train.T @ error)
-        db = (1 / len(self.X_train)) * np.sum(error)
+            dw = (2 / n_samples) * (X_train.T @ error)
+            db = (2 / n_samples) * np.sum(error)
 
-        self.w -= self.lr * dw
-        self.b -= self.lr * db
+            self.w -= self.lr * dw
+            self.b -= self.lr * db
 
-        print(f"Epoch {i+1}/{self.epochs}, Loss: {np.mean(error**2)}")
+            if (i + 1) % 100 == 0:
+                loss = np.mean(error ** 2)
+                print(f"Epoch {{i+1}}/{{self.epochs}}, Loss: {{loss}}")
+
+        return self
 
     def predict(self, X_test):
+        X_test = np.asarray(X_test)
         return X_test @ self.w + self.b
 
 
-
-def train_linear_model_with_gd(X_train, y_train, lr, epochs):
-
-    model = linear_reg_with_gd(X_train, y_train, lr, epochs)
-    return model
-
+model = LinearRegressionGD()
+model.fit({X_train}, {y_train})
+"""
+    return code
 
 
+#============================================== Sklearn Linear Regression ==============================================
 
 def train_linear_model(X_train, y_train):
-    """
-    Train a linear regression model.
 
-    Args:
-        X_train (array-like): Training data features.
-        y_train (array-like): Training data target values.
+    code = f"""
+from sklearn.linear_model import LinearRegression
 
-    Returns:
-        LinearRegression: An instance of the trained LinearRegression model.
-    """
-    model = LinearRegression()
-    model.fit(X_train, y_train)
-    return model    
-
-
-    
+model = LinearRegression()
+model.fit({X_train}, {y_train})
+"""
+    return code

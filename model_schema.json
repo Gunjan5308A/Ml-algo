@@ -1,0 +1,22 @@
+{
+  "components": [
+    {
+      "module": "data.generate",
+      "function": "linear_data_generator",
+      "parameters": {
+        "n_samples": 100,
+        "n_features": 2,
+        "noise": 0.1,
+        "random_state": 42
+      }
+    },
+    {
+      "module": "algorithms.regression",
+      "function": "train_linear_model",
+      "parameters": {
+        "X_train": "X",
+        "y_train": "y"
+      }
+    }
+  ]
+}

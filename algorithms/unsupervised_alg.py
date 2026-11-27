@@ -1,43 +1,64 @@
-from sklearn.cluster import KMeans, DBSCAN
+
+#============================================== KMeans Clustering ==============================================
+
+def train_kmeans(X, n_clusters=3):
+    code = f"""
+from sklearn.cluster import KMeans
 from sklearn.preprocessing import StandardScaler
 
+class KMeansClustering:
+    def __init__(self, n_clusters={n_clusters}, random_state=0):
+        self.n_clusters = n_clusters
+        self.random_state = random_state
+        self.scaler = StandardScaler()
+        self.model = KMeans(
+            n_clusters=self.n_clusters,
+            random_state=self.random_state,
+            n_init=10
+        )
 
-def train_kmeans(X, n_clusters):
-    """
-    Train a KMeans clustering model.
+    def fit(self, X):
+        X_scaled = self.scaler.fit_transform(X)
+        self.labels = self.model.fit_predict(X_scaled)
+        return self
 
-    Args:
-        X (array-like): Input data features.
-        n_clusters (int): The number of clusters to form.
+    def predict(self, X):
+        X_scaled = self.scaler.transform(X)
+        return self.model.predict(X_scaled)
 
-    Returns:
-        KMeans: An instance of the trained KMeans model.
-    """
-    scaler = StandardScaler()
-    X_scaled = scaler.fit_transform(X)
 
-    kmeans = KMeans(n_clusters=n_clusters, random_state=0)
-    kmeans.fit(X_scaled)
+model = KMeansClustering()
+model.fit({X})
+labels = model.labels
+"""
+    return code
 
-    return kmeans
+
+#============================================== DBSCAN Clustering ==============================================
 
 def train_dbscan(X, eps=0.5, min_samples=5):
-    """
-    Train a DBSCAN clustering model.
+    code = f"""
+from sklearn.cluster import DBSCAN
+from sklearn.preprocessing import StandardScaler
 
-    Args:
-        X (array-like): Input data features.
-        eps (float): The maximum distance between two samples for them to be considered as in the same neighborhood.
-        min_samples (int): The number of samples in a neighborhood for a point to be considered as a core point.
+class DBSCANClustering:
+    def __init__(self, eps={eps}, min_samples={min_samples}):
+        self.eps = eps
+        self.min_samples = min_samples
+        self.scaler = StandardScaler()
+        self.model = DBSCAN(
+            eps=self.eps,
+            min_samples=self.min_samples
+        )
 
-    Returns:
-        DBSCAN: An instance of the trained DBSCAN model.
-    """
-    scaler = StandardScaler()
-    X_scaled = scaler.fit_transform(X)
+    def fit(self, X):
+        X_scaled = self.scaler.fit_transform(X)
+        self.labels = self.model.fit_predict(X_scaled)
+        return self
 
-    dbscan = DBSCAN(eps=eps, min_samples=min_samples)
-    dbscan.fit(X_scaled)
 
-    return dbscan
-
+model = DBSCANClustering()
+model.fit({X})
+labels = model.labels
+"""
+    return code
