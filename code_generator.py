@@ -22,8 +22,9 @@ _COMPONENT_MODULES = {
 def generate_code_from_schema(schema_path: str | Path) -> str:
     """Generate code by calling components declared in a JSON schema.
 
-    The schema must contain a ``components`` array. Each entry names an
-    imported module and a code-generating function, with optional parameters:
+    The schema must contain a ``components`` array. Entries either name an
+    imported module and code-generating function, with optional parameters, or
+    provide a raw ``code`` string:
 
     ``{"module": "data.generate", "function": "linear_data_generator",
     "parameters": {"n_samples": 100}}``
@@ -31,6 +32,11 @@ def generate_code_from_schema(schema_path: str | Path) -> str:
     with Path(schema_path).open(encoding="utf-8") as schema_file:
         schema = json.load(schema_file)
 
+    return generate_code(schema)
+
+
+def generate_code(schema: object) -> str:
+    """Generate code from an already-loaded schema object."""
     if not isinstance(schema, dict) or not isinstance(schema.get("components"), list):
         raise ValueError("The JSON schema must contain a 'components' array.")
 
@@ -38,6 +44,14 @@ def generate_code_from_schema(schema_path: str | Path) -> str:
     for index, component in enumerate(schema["components"]):
         if not isinstance(component, dict):
             raise ValueError(f"Component {index} must be a JSON object.")
+
+        if "code" in component:
+            code = component["code"]
+            if not isinstance(code, str):
+                raise TypeError(f"Component {index} 'code' must be a string.")
+            if code.strip():
+                code_blocks.append(code.strip())
+            continue
 
         module_name = component.get("module")
         function_name = component.get("function")

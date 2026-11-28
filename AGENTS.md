@@ -1,5 +1,3 @@
-# Copilot instructions
-
 ## Commands
 
 - Run the code-generation example from the repository root with `python test.py`. It reads `model_schema.json` and overwrites `generated_model.py`; this is not a test suite.

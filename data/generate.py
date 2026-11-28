@@ -35,6 +35,7 @@ X, y = datasets.make_classification(
     n_samples={n_samples},
     n_features={n_features},
     n_informative=max(2, {n_classes}),
+    n_redundant=0,
     n_classes={n_classes},
     random_state={random_state!r}
 )
