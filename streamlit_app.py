@@ -1,4 +1,5 @@
 import json
+from copy import deepcopy
 from uuid import uuid4
 
 import streamlit as st
@@ -7,52 +8,19 @@ from streamlit_flow.elements import StreamlitFlowEdge, StreamlitFlowNode
 from streamlit_flow.state import StreamlitFlowState
 
 from code_generator import generate_code
-
-
-DATA_OPTIONS = {
-    "Linear regression": ("data.generate", "linear_data_generator"),
-    "Classification": ("data.generate", "classification_data_generator"),
-    "Clustering blobs": ("data.generate", "clustering_data_generator"),
-    "Two moons": ("data.generate", "generate_non_linear_data"),
-}
-
-MODEL_OPTIONS = {
-    "Regression": {
-        "Linear regression (scikit-learn)": (
-            "algorithms.regression",
-            "train_linear_model",
-        ),
-        "Linear regression (gradient descent)": (
-            "algorithms.regression",
-            "train_linear_model_with_gd",
-        ),
-    },
-    "Classification": {
-        "K-nearest neighbors": ("algorithms.classification", "train_knn"),
-        "Decision tree": ("algorithms.classification", "train_decision_tree"),
-        "Random forest": ("algorithms.classification", "train_random_forest"),
-        "Gradient boosting": ("algorithms.classification", "train_gradient_boosting"),
-        "Support vector machine": ("algorithms.classification", "train_svm"),
-        "Logistic regression": (
-            "algorithms.logistic_regression",
-            "train_logistic_model",
-        ),
-        "Logistic regression (gradient descent)": (
-            "algorithms.logistic_regression",
-            "train_logistic_model_with_backpropagation",
-        ),
-    },
-    "Clustering": {
-        "K-means": ("algorithms.unsupervised_alg", "train_kmeans"),
-        "DBSCAN": ("algorithms.unsupervised_alg", "train_dbscan"),
-    },
-}
+from workflow_components import (
+    DATA_COMPONENTS,
+    DL_MODEL_COMPONENTS,
+    ML_MODEL_COMPONENTS,
+)
 
 
 def _node_content(config: dict) -> str:
     if config["kind"] == "data":
         return f"### DATA\n{config['dataset']}"
     if config["kind"] == "model":
+        if config.get("family", "ML") == "DL":
+            return f"### DEEP LEARNING MODEL\n{config['algorithm']}"
         return f"### {config['task'].upper()} MODEL\n{config['algorithm']}"
     return "### CUSTOM CODE\nEditable Python node"
 
@@ -61,6 +29,8 @@ def _node_label(config: dict) -> str:
     if config["kind"] == "data":
         return f"Data · {config['dataset']}"
     if config["kind"] == "model":
+        if config.get("family", "ML") == "DL":
+            return f"DL model · {config['algorithm']}"
         return f"{config['task']} model · {config['algorithm']}"
     return "Custom code node"
 
@@ -113,6 +83,7 @@ def _initial_workflow() -> tuple[StreamlitFlowState, dict]:
     }
     model_config = {
         "kind": "model",
+        "family": "ML",
         "task": "Regression",
         "algorithm": "Linear regression (scikit-learn)",
         "parameters": {"X_train": "X", "y_train": "y"},
@@ -159,7 +130,7 @@ def _touch_workflow_state(state: StreamlitFlowState) -> None:
     state.timestamp += 1
 
 
-def _add_node(kind: str) -> None:
+def _add_node(kind: str, family: str = "ML") -> None:
     state = st.session_state.workflow_state
     configs = st.session_state.node_configs
     node_id = f"{kind}-{uuid4().hex[:8]}"
@@ -179,11 +150,22 @@ def _add_node(kind: str) -> None:
                 "random_state": 42,
             },
         }
-    elif kind == "model":
+    elif kind == "model" and family == "DL":
+        algorithm = next(iter(DL_MODEL_COMPONENTS))
         config = {
             "kind": "model",
-            "task": "Regression",
-            "algorithm": "Linear regression (scikit-learn)",
+            "family": "DL",
+            "algorithm": algorithm,
+            "parameters": deepcopy(DL_MODEL_COMPONENTS[algorithm]["defaults"]),
+        }
+    elif kind == "model":
+        task = "Regression"
+        algorithm = next(iter(ML_MODEL_COMPONENTS[task]))
+        config = {
+            "kind": "model",
+            "family": "ML",
+            "task": task,
+            "algorithm": algorithm,
             "parameters": {"X_train": "X", "y_train": "y"},
         }
     else:
@@ -216,8 +198,8 @@ def _edit_data_node(node_id: str, config: dict) -> dict:
     st.markdown("#### Data node")
     dataset = st.selectbox(
         "Dataset",
-        list(DATA_OPTIONS),
-        index=list(DATA_OPTIONS).index(config["dataset"]),
+        list(DATA_COMPONENTS),
+        index=list(DATA_COMPONENTS).index(config["dataset"]),
         key=f"{node_id}-dataset",
     )
     old_parameters = config.get("parameters", {})
@@ -316,15 +298,21 @@ def _has_multiclass_data(configs: dict) -> bool:
 
 
 def _edit_model_node(node_id: str, config: dict, configs: dict) -> dict:
+    if config.get("family", "ML") == "DL":
+        return _edit_dl_model_node(node_id, config)
+    return _edit_ml_model_node(node_id, config, configs)
+
+
+def _edit_ml_model_node(node_id: str, config: dict, configs: dict) -> dict:
     st.markdown("#### Model node")
-    tasks = list(MODEL_OPTIONS)
+    tasks = list(ML_MODEL_COMPONENTS)
     task = st.selectbox(
         "Problem type",
         tasks,
         index=tasks.index(config.get("task", "Regression")),
         key=f"{node_id}-task",
     )
-    model_options = MODEL_OPTIONS[task]
+    model_options = ML_MODEL_COMPONENTS[task]
     if task == "Classification" and _has_multiclass_data(configs):
         model_options = {
             name: component
@@ -346,9 +334,105 @@ def _edit_model_node(node_id: str, config: dict, configs: dict) -> dict:
     parameters = _edit_model_parameters(node_id, function_name)
     return {
         "kind": "model",
+        "family": "ML",
         "task": task,
         "algorithm": algorithm,
         "parameters": parameters,
+    }
+
+
+def _edit_dl_model_node(node_id: str, config: dict) -> dict:
+    st.markdown("#### Deep-learning model")
+    architecture_options = list(DL_MODEL_COMPONENTS)
+    algorithm = st.selectbox(
+        "Architecture",
+        architecture_options,
+        index=architecture_options.index(config.get("algorithm"))
+        if config.get("algorithm") in DL_MODEL_COMPONENTS
+        else 0,
+        key=f"{node_id}-dl-architecture",
+    )
+    component = DL_MODEL_COMPONENTS[algorithm]
+    if component["editor"] != "feedforward":
+        raise ValueError(
+            f"No settings editor is registered for {component['editor']!r}."
+        )
+    parameters = _edit_feedforward_parameters(
+        node_id,
+        config.get("parameters", component["defaults"])
+        if config.get("algorithm") == algorithm
+        else component["defaults"],
+        algorithm,
+    )
+    return {
+        "kind": "model",
+        "family": "DL",
+        "algorithm": algorithm,
+        "parameters": parameters,
+    }
+
+
+def _edit_feedforward_parameters(
+    node_id: str,
+    old_parameters: dict,
+    architecture: str,
+) -> dict:
+    key_prefix = f"{node_id}-{architecture}"
+    input_features = st.number_input(
+        "Input features",
+        min_value=1,
+        max_value=4096,
+        value=int(old_parameters.get("input_features", 2)),
+        step=1,
+        key=f"{key_prefix}-input-features",
+    )
+    output_features = st.number_input(
+        "Output features",
+        min_value=1,
+        max_value=4096,
+        value=int(old_parameters.get("output_features", 1)),
+        step=1,
+        key=f"{key_prefix}-output-features",
+    )
+    hidden_layers = list(old_parameters.get("hidden_layers", []))
+    layer_count = st.number_input(
+        "Hidden layers",
+        min_value=0,
+        max_value=8,
+        value=len(hidden_layers),
+        step=1,
+        key=f"{key_prefix}-hidden-layer-count",
+    )
+    hidden_layers = hidden_layers[:layer_count]
+    while len(hidden_layers) < layer_count:
+        hidden_layers.append({"units": 16, "activation": "ReLU"})
+
+    activation_options = ["ReLU", "Tanh", "Sigmoid", "GELU"]
+    for index, layer in enumerate(hidden_layers):
+        with st.expander(f"Hidden layer {index + 1}", expanded=True):
+            units_column, activation_column = st.columns(2)
+            layer["units"] = units_column.number_input(
+                "Units",
+                min_value=1,
+                max_value=4096,
+                value=int(layer.get("units", 16)),
+                step=1,
+                key=f"{key_prefix}-layer-{index}-units",
+            )
+            activation = layer.get("activation", "ReLU")
+            layer["activation"] = activation_column.selectbox(
+                "Activation",
+                activation_options,
+                index=activation_options.index(activation)
+                if activation in activation_options
+                else 0,
+                key=f"{key_prefix}-layer-{index}-activation",
+            )
+
+    return {
+        "input_features": input_features,
+        "output_features": output_features,
+        "hidden_layers": hidden_layers,
     }
 
 
@@ -503,7 +587,7 @@ def _build_schema(state: StreamlitFlowState, configs: dict) -> dict:
         if config["kind"] == "custom":
             components.append({"code": config.get("code", "")})
         elif config["kind"] == "data":
-            module_name, function_name = DATA_OPTIONS[config["dataset"]]
+            module_name, function_name = DATA_COMPONENTS[config["dataset"]]
             components.append(
                 {
                     "module": module_name,
@@ -512,9 +596,14 @@ def _build_schema(state: StreamlitFlowState, configs: dict) -> dict:
                 }
             )
         elif config["kind"] == "model":
-            module_name, function_name = MODEL_OPTIONS[config["task"]][
-                config["algorithm"]
-            ]
+            if config.get("family", "ML") == "DL":
+                model_component = DL_MODEL_COMPONENTS[config["algorithm"]]
+                module_name = model_component["module"]
+                function_name = model_component["function"]
+            else:
+                module_name, function_name = ML_MODEL_COMPONENTS[
+                    config["task"]
+                ][config["algorithm"]]
             components.append(
                 {
                     "module": module_name,
@@ -536,16 +625,24 @@ def main() -> None:
     )
 
     with workflow_tab:
-        add_columns = st.columns(3)
-        if add_columns[0].button("Add data node", use_container_width=True):
-            _add_node("data")
-            st.rerun()
-        if add_columns[1].button("Add model node", use_container_width=True):
-            _add_node("model")
-            st.rerun()
-        if add_columns[2].button("Add custom code node", use_container_width=True):
-            _add_node("custom")
-            st.rerun()
+        with st.expander("Data and custom-code nodes", expanded=True):
+            add_columns = st.columns(2)
+            if add_columns[0].button("Add data node", use_container_width=True):
+                _add_node("data")
+                st.rerun()
+            if add_columns[1].button(
+                "Add custom code node", use_container_width=True
+            ):
+                _add_node("custom")
+                st.rerun()
+        with st.expander("ML nodes", expanded=True):
+            if st.button("Add ML model node", use_container_width=True):
+                _add_node("model", family="ML")
+                st.rerun()
+        with st.expander("DL nodes", expanded=True):
+            if st.button("Add DL model node", use_container_width=True):
+                _add_node("model", family="DL")
+                st.rerun()
 
         settings_column, canvas_column = st.columns([1, 2.2])
         configs = st.session_state.node_configs

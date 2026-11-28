@@ -1,8 +1,9 @@
 ## Commands
 
-- Run the code-generation example from the repository root with `python test.py`. It reads `model_schema.json` and overwrites `generated_model.py`; this is not a test suite.
+- Run focused tests from the repository root with `python -m unittest discover -s tests -v`.
+- Run the code-generation example from the repository root with `python test.py`. It reads `model_schema.json` and overwrites `generated_model.py`; this is an example runner, not part of the test suite.
 - Check Python syntax with `python -m py_compile code_generator.py` or `python -m py_compile generated_model.py`.
-- No build configuration, test framework, or lint configuration is currently present. There is no single-test command.
+- No build or lint configuration is currently present.
 
 ## Architecture
 
@@ -17,3 +18,4 @@
 - `function` must name a callable code-template function in the selected module. `parameters` is optional and is passed as keyword arguments to that function.
 - Template parameters that represent source expressions are passed as strings (for example, `"X"` generates a reference to `X`); template functions control how literal values are represented. Preserve component ordering when generated blocks consume earlier blocks' variables.
 - Keep schema module paths and imports consistent with the existing case-sensitive filenames and spellings, including `algorithms.PCA`, `algorithms.unsupervised_alg`, and `data.visulizer`.
+- Streamlit palette choices and defaults live in `workflow_components.py`; module imports used by schemas must also appear in `code_generator.py`'s `_COMPONENT_MODULES` allowlist.

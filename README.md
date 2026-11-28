@@ -71,8 +71,28 @@ python -m pip install -r requirements.txt
 streamlit run streamlit_app.py
 ```
 
-The app provides a node canvas for data, model, and custom-code nodes. Connect
-nodes to set code-generation order, select a node to edit its settings, and use
-the Code editor tab to modify or download the resulting Python. The JSON schema
-tab shows the matching pipeline definition. The app generates source code only;
-it does not execute model training.
+The app groups its canvas palette into data/custom-code, ML, and DL nodes.
+Connect nodes to set code-generation order, select a node to edit its settings,
+and use the Code editor tab to modify or download the resulting Python. DL model
+nodes have a separate settings panel for input/output sizes and each hidden
+layer's width and activation. The JSON schema tab shows the matching pipeline
+definition. The app generates source code only; it does not execute model
+training.
+
+### Adding workflow components
+
+Workflow choices live in [`workflow_components.py`](./workflow_components.py).
+To add another data or ML model choice, add its display name and
+`(module, function)` pair to the relevant registry. The function must return a
+Python source string and its module must be available in the code generator's
+`_COMPONENT_MODULES` allowlist in [`code_generator.py`](./code_generator.py).
+If a new ML model needs parameters not already covered by
+`_edit_model_parameters` in `streamlit_app.py`, add its controls there as well.
+
+To add a DL architecture, add a descriptor to `DL_MODEL_COMPONENTS` with its
+module, function, default parameters, and settings-editor name. The existing
+`feedforward` editor supports `input_features`, `output_features`, and a
+`hidden_layers` list containing `units` and `activation`. For a different
+parameter shape, add a corresponding editor in `streamlit_app.py` and use its
+name in the descriptor. This keeps the palette and model configuration separate
+from the canvas and code-generation flow.
