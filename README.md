@@ -2,10 +2,11 @@
 
 ## Code generation from JSON
 
-`code_generator.generate_code_from_schema(path)` reads a JSON file and
-concatenates the generated code blocks in the order listed in `components`.
-Each component either specifies an imported module, a generator function in
-that module, and optional `parameters` matching the function's arguments, or
+`code_generator.generate_code_from_schema(path)` reads a JSON file, moves
+top-level imports from valid generated components into a shared header, and
+keeps component code in schema order with blank lines between blocks. Each
+component either specifies an imported module, a generator function in that
+module, and optional `parameters` matching the function's arguments, or
 provides a custom `code` string:
 
 ```json
