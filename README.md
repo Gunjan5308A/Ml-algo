@@ -56,10 +56,11 @@ Path("generated_model.py").write_text(code, encoding="utf-8")
 
 Available module names are `algorithms.PCA`, `algorithms.classification`,
 `algorithms.logistic_regression`, `algorithms.regression`,
-`algorithms.unsupervised_alg`, `DL.NN`, `DL.transformer`, `data.generate`,
-and `data.visulizer`. The selected module must contain the named generator
-function. Parameters that represent Python expressions, such as `"X"` and
-`"y"` above, are passed through to the generator as strings.
+`algorithms.unsupervised_alg`, `DL.NN`, `DL.CustomNN`, `DL.train`,
+`DL.validate`, `DL.predict`, `DL.transformer`, `data.generate`,
+`data.data_loader`, and `data.visulizer`. The selected module must contain the
+named generator function. Parameters that represent Python expressions, such
+as `"X"` and `"y"` above, are passed through to the generator as strings.
 
 ## Streamlit frontend
 
@@ -75,9 +76,13 @@ The app groups its canvas palette into data/custom-code, ML, and DL nodes.
 Connect nodes to set code-generation order, select a node to edit its settings,
 and use the Code editor tab to modify or download the resulting Python. DL model
 nodes have a separate settings panel for input/output sizes and each hidden
-layer's width and activation. The JSON schema tab shows the matching pipeline
-definition. The app generates source code only; it does not execute model
-training.
+layer's width and activation. The custom neural network editor accepts layer
+names and optional input/output expressions, and the data loader supports CSV
+and JSON files. Data nodes can be followed by a configurable train/test split.
+DL nodes include full-batch, mini-batch, and stochastic training, loss and
+optimizer setup, held-out validation, and prediction. The JSON schema tab shows
+the matching pipeline definition. The app generates source code only; it does
+not execute model training.
 
 ### Adding workflow components
 

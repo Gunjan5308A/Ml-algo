@@ -10,7 +10,13 @@ from streamlit_flow.state import StreamlitFlowState
 from code_generator import generate_code
 from workflow_components import (
     DATA_COMPONENTS,
+    DATA_SPLIT_COMPONENT,
+    DL_LOSS_COMPONENT,
     DL_MODEL_COMPONENTS,
+    DL_OPTIMIZER_COMPONENT,
+    DL_PREDICTION_COMPONENT,
+    DL_TRAINING_COMPONENTS,
+    DL_VALIDATION_COMPONENT,
     ML_MODEL_COMPONENTS,
 )
 
@@ -18,20 +24,44 @@ from workflow_components import (
 def _node_content(config: dict) -> str:
     if config["kind"] == "data":
         return f"### DATA\n{config['dataset']}"
+    if config["kind"] == "split":
+        return "### DATA SPLIT\nTrain/test split"
     if config["kind"] == "model":
         if config.get("family", "ML") == "DL":
             return f"### DEEP LEARNING MODEL\n{config['algorithm']}"
         return f"### {config['task'].upper()} MODEL\n{config['algorithm']}"
+    if config["kind"] == "training":
+        return f"### DL TRAINING\n{config['algorithm']}"
+    if config["kind"] == "loss":
+        return f"### LOSS FUNCTION\n{config['parameters']['loss_function']}"
+    if config["kind"] == "optimizer":
+        return f"### OPTIMIZER\n{config['parameters']['optimizer_function']}"
+    if config["kind"] == "validation":
+        return "### VALIDATION\nEvaluate model"
+    if config["kind"] == "prediction":
+        return "### PREDICTION\nGenerate predictions"
     return "### CUSTOM CODE\nEditable Python node"
 
 
 def _node_label(config: dict) -> str:
     if config["kind"] == "data":
         return f"Data · {config['dataset']}"
+    if config["kind"] == "split":
+        return "Train/test split"
     if config["kind"] == "model":
         if config.get("family", "ML") == "DL":
             return f"DL model · {config['algorithm']}"
         return f"{config['task']} model · {config['algorithm']}"
+    if config["kind"] == "training":
+        return f"DL training · {config['algorithm']}"
+    if config["kind"] == "loss":
+        return f"DL loss · {config['parameters']['loss_function']}"
+    if config["kind"] == "optimizer":
+        return f"Optimizer · {config['parameters']['optimizer_function']}"
+    if config["kind"] == "validation":
+        return "Model validation"
+    if config["kind"] == "prediction":
+        return "Model prediction"
     return "Custom code node"
 
 
@@ -44,7 +74,13 @@ def _create_node(
     kind = config["kind"]
     colors = {
         "data": ("#dbeafe", "#1d4ed8"),
+        "split": ("#ccfbf1", "#0f766e"),
         "model": ("#ede9fe", "#6d28d9"),
+        "training": ("#dcfce7", "#15803d"),
+        "loss": ("#ffedd5", "#c2410c"),
+        "optimizer": ("#fce7f3", "#be185d"),
+        "validation": ("#e0e7ff", "#4338ca"),
+        "prediction": ("#f3e8ff", "#7e22ce"),
         "custom": ("#fef3c7", "#b45309"),
     }
     background, border = colors[kind]
@@ -130,7 +166,11 @@ def _touch_workflow_state(state: StreamlitFlowState) -> None:
     state.timestamp += 1
 
 
-def _add_node(kind: str, family: str = "ML") -> None:
+def _add_node(
+    kind: str,
+    family: str = "ML",
+    dataset: str | None = None,
+) -> None:
     state = st.session_state.workflow_state
     configs = st.session_state.node_configs
     node_id = f"{kind}-{uuid4().hex[:8]}"
@@ -140,15 +180,21 @@ def _add_node(kind: str, family: str = "ML") -> None:
     ) + 300
 
     if kind == "data":
-        config = {
-            "kind": "data",
-            "dataset": "Linear regression",
-            "parameters": {
+        selected_dataset = dataset or "Linear regression"
+        parameters = (
+            {"data_type": "csv", "file_path": "data.csv", "target": None}
+            if selected_dataset == "Load tabular data"
+            else {
                 "n_samples": 500,
                 "n_features": 2,
                 "noise": 0.1,
                 "random_state": 42,
-            },
+            }
+        )
+        config = {
+            "kind": "data",
+            "dataset": selected_dataset,
+            "parameters": parameters,
         }
     elif kind == "model" and family == "DL":
         algorithm = next(iter(DL_MODEL_COMPONENTS))
@@ -168,6 +214,29 @@ def _add_node(kind: str, family: str = "ML") -> None:
             "algorithm": algorithm,
             "parameters": {"X_train": "X", "y_train": "y"},
         }
+    elif kind == "split":
+        config = {
+            "kind": "split",
+            "parameters": deepcopy(DATA_SPLIT_COMPONENT["defaults"]),
+        }
+    elif kind == "training":
+        algorithm = next(iter(DL_TRAINING_COMPONENTS))
+        config = {
+            "kind": "training",
+            "algorithm": algorithm,
+            "parameters": deepcopy(DL_TRAINING_COMPONENTS[algorithm]["defaults"]),
+        }
+    elif kind in {"loss", "optimizer", "validation", "prediction"}:
+        component = {
+            "loss": DL_LOSS_COMPONENT,
+            "optimizer": DL_OPTIMIZER_COMPONENT,
+            "validation": DL_VALIDATION_COMPONENT,
+            "prediction": DL_PREDICTION_COMPONENT,
+        }[kind]
+        config = {
+            "kind": kind,
+            "parameters": deepcopy(component["defaults"]),
+        }
     else:
         config = {
             "kind": "custom",
@@ -175,7 +244,50 @@ def _add_node(kind: str, family: str = "ML") -> None:
         }
 
     state.nodes.append(_create_node(node_id, config, (x_position, 140), selected=True))
-    if kind != "data" and len(state.nodes) > 1:
+    if kind == "split":
+        existing_data_nodes = [
+            node
+            for node in state.nodes[:-1]
+            if configs.get(node.id, {}).get("kind") == "data"
+        ]
+        if existing_data_nodes:
+            data_node_id = existing_data_nodes[0].id
+            old_targets = [
+                edge.target for edge in state.edges if edge.source == data_node_id
+            ]
+            state.edges = [
+                edge for edge in state.edges if edge.source != data_node_id
+            ]
+            state.edges.append(
+                StreamlitFlowEdge(
+                    f"edge-{uuid4().hex[:8]}",
+                    data_node_id,
+                    node_id,
+                    marker_end={"type": "arrowclosed"},
+                    deletable=True,
+                )
+            )
+            for target_id in old_targets:
+                state.edges.append(
+                    StreamlitFlowEdge(
+                        f"edge-{uuid4().hex[:8]}",
+                        node_id,
+                        target_id,
+                        marker_end={"type": "arrowclosed"},
+                        deletable=True,
+                    )
+                )
+        elif len(state.nodes) > 1:
+            state.edges.append(
+                StreamlitFlowEdge(
+                    f"edge-{uuid4().hex[:8]}",
+                    state.nodes[-2].id,
+                    node_id,
+                    marker_end={"type": "arrowclosed"},
+                    deletable=True,
+                )
+            )
+    elif kind != "data" and len(state.nodes) > 1:
         source_id = state.nodes[-2].id
         state.edges.append(
             StreamlitFlowEdge(
@@ -203,6 +315,33 @@ def _edit_data_node(node_id: str, config: dict) -> dict:
         key=f"{node_id}-dataset",
     )
     old_parameters = config.get("parameters", {})
+    if dataset == "Load tabular data":
+        data_type = st.selectbox(
+            "File format",
+            ["csv", "json"],
+            index=["csv", "json"].index(old_parameters.get("data_type", "csv")),
+            key=f"{node_id}-file-format",
+        )
+        file_path = st.text_input(
+            "File path",
+            value=old_parameters.get("file_path", "data.csv"),
+            key=f"{node_id}-file-path",
+        )
+        target = st.text_input(
+            "Target column (optional)",
+            value=old_parameters.get("target") or "",
+            key=f"{node_id}-target-column",
+        )
+        return {
+            "kind": "data",
+            "dataset": dataset,
+            "parameters": {
+                "data_type": data_type,
+                "file_path": file_path,
+                "target": target.strip() or None,
+            },
+        }
+
     sample_count = st.slider(
         "Samples",
         50,
@@ -288,6 +427,198 @@ def _edit_data_node(node_id: str, config: dict) -> dict:
     return {"kind": "data", "dataset": dataset, "parameters": parameters}
 
 
+def _edit_split_node(node_id: str, config: dict) -> dict:
+    st.markdown("#### Train/test split")
+    old_parameters = config.get("parameters", {})
+    test_size = st.slider(
+        "Test size",
+        min_value=0.05,
+        max_value=0.5,
+        value=float(old_parameters.get("test_size", 0.2)),
+        step=0.05,
+        key=f"{node_id}-split-test-size",
+    )
+    random_state = st.number_input(
+        "Random seed",
+        min_value=0,
+        max_value=2_147_483_647,
+        value=int(old_parameters.get("random_state", 42)),
+        step=1,
+        key=f"{node_id}-split-random-state",
+    )
+    shuffle = st.toggle(
+        "Shuffle data",
+        value=bool(old_parameters.get("shuffle", True)),
+        key=f"{node_id}-split-shuffle",
+    )
+    return {
+        "kind": "split",
+        "parameters": {
+            "test_size": test_size,
+            "random_state": random_state,
+            "shuffle": shuffle,
+        },
+    }
+
+
+def _edit_training_node(node_id: str, config: dict) -> dict:
+    st.markdown("#### DL training")
+    algorithms = list(DL_TRAINING_COMPONENTS)
+    algorithm = st.selectbox(
+        "Training method",
+        algorithms,
+        index=algorithms.index(config.get("algorithm"))
+        if config.get("algorithm") in DL_TRAINING_COMPONENTS
+        else 0,
+        key=f"{node_id}-training-method",
+    )
+    component = DL_TRAINING_COMPONENTS[algorithm]
+    old_parameters = (
+        config.get("parameters", component["defaults"])
+        if config.get("algorithm") == algorithm
+        else component["defaults"]
+    )
+    epochs = st.number_input(
+        "Epochs",
+        min_value=1,
+        max_value=10000,
+        value=int(old_parameters.get("epochs", 100)),
+        step=10,
+        key=f"{node_id}-training-epochs",
+    )
+    parameters = {"epochs": epochs}
+    if component["function"] == "train_MiniBatch":
+        parameters["batch_size"] = st.number_input(
+            "Batch size",
+            min_value=1,
+            max_value=4096,
+            value=int(old_parameters.get("batch_size", 32)),
+            step=1,
+            key=f"{node_id}-training-batch-size",
+        )
+    return {
+        "kind": "training",
+        "algorithm": algorithm,
+        "parameters": parameters,
+    }
+
+
+def _edit_loss_node(node_id: str, config: dict) -> dict:
+    old_parameters = config.get("parameters", {})
+    options = DL_LOSS_COMPONENT["options"]
+    loss_name = st.selectbox(
+        "Loss function",
+        options,
+        index=options.index(old_parameters.get("loss_function", "MSELoss"))
+        if old_parameters.get("loss_function", "MSELoss") in options
+        else 0,
+        key=f"{node_id}-loss-function",
+    )
+    return {"kind": "loss", "parameters": {"loss_function": loss_name}}
+
+
+def _edit_optimizer_node(node_id: str, config: dict) -> dict:
+    old_parameters = config.get("parameters", {})
+    options = DL_OPTIMIZER_COMPONENT["options"]
+    optimizer_name = st.selectbox(
+        "Optimizer",
+        options,
+        index=options.index(old_parameters.get("optimizer_function", "Adam"))
+        if old_parameters.get("optimizer_function", "Adam") in options
+        else 0,
+        key=f"{node_id}-optimizer-function",
+    )
+    learning_rate = st.number_input(
+        "Learning rate",
+        min_value=0.000001,
+        max_value=1.0,
+        value=float(old_parameters.get("learning_rate", 0.001)),
+        step=0.001,
+        format="%.6f",
+        key=f"{node_id}-optimizer-learning-rate",
+    )
+    return {
+        "kind": "optimizer",
+        "parameters": {
+            "optimizer_function": optimizer_name,
+            "learning_rate": learning_rate,
+        },
+    }
+
+
+def _edit_validation_node(node_id: str, config: dict) -> dict:
+    st.markdown("#### Model validation")
+    old_parameters = config.get("parameters", DL_VALIDATION_COMPONENT["defaults"])
+    features = st.text_input(
+        "Validation features",
+        value=old_parameters.get("features", "X_test"),
+        key=f"{node_id}-validation-features",
+    )
+    targets = st.text_input(
+        "Validation targets",
+        value=old_parameters.get("targets", "y_test"),
+        key=f"{node_id}-validation-targets",
+    )
+    model = st.text_input(
+        "Model expression",
+        value=old_parameters.get("model", "model"),
+        key=f"{node_id}-validation-model",
+    )
+    criterion = st.text_input(
+        "Loss expression",
+        value=old_parameters.get("criterion", "criterion"),
+        key=f"{node_id}-validation-criterion",
+    )
+    target_dtype = st.selectbox(
+        "Target dtype",
+        ["float32", "long"],
+        index=["float32", "long"].index(
+            old_parameters.get("target_dtype", "float32")
+        )
+        if old_parameters.get("target_dtype", "float32") in {"float32", "long"}
+        else 0,
+        key=f"{node_id}-validation-target-dtype",
+    )
+    return {
+        "kind": "validation",
+        "parameters": {
+            "features": features,
+            "targets": targets,
+            "model": model,
+            "criterion": criterion,
+            "target_dtype": target_dtype,
+        },
+    }
+
+
+def _edit_prediction_node(node_id: str, config: dict) -> dict:
+    st.markdown("#### Model prediction")
+    old_parameters = config.get("parameters", DL_PREDICTION_COMPONENT["defaults"])
+    features = st.text_input(
+        "Prediction features",
+        value=old_parameters.get("features", "X_test"),
+        key=f"{node_id}-prediction-features",
+    )
+    model = st.text_input(
+        "Model expression",
+        value=old_parameters.get("model", "model"),
+        key=f"{node_id}-prediction-model",
+    )
+    result_name = st.text_input(
+        "Result variable",
+        value=old_parameters.get("result_name", "predictions"),
+        key=f"{node_id}-prediction-result",
+    )
+    return {
+        "kind": "prediction",
+        "parameters": {
+            "features": features,
+            "model": model,
+            "result_name": result_name,
+        },
+    }
+
+
 def _has_multiclass_data(configs: dict) -> bool:
     return any(
         config["kind"] == "data"
@@ -353,23 +684,72 @@ def _edit_dl_model_node(node_id: str, config: dict) -> dict:
         key=f"{node_id}-dl-architecture",
     )
     component = DL_MODEL_COMPONENTS[algorithm]
-    if component["editor"] != "feedforward":
+    docs_url = component.get("docs_url", "")
+    if docs_url:
+        st.link_button("Documentation", docs_url)
+    else:
+        st.caption("Documentation link not set yet.")
+    if component["editor"] == "custom_nn":
+        parameters = _edit_custom_nn_parameters(
+            node_id,
+            config.get("parameters", component["defaults"])
+            if config.get("algorithm") == algorithm
+            else component["defaults"],
+        )
+    elif component["editor"] == "feedforward":
+        parameters = _edit_feedforward_parameters(
+            node_id,
+            config.get("parameters", component["defaults"])
+            if config.get("algorithm") == algorithm
+            else component["defaults"],
+            algorithm,
+        )
+    else:
         raise ValueError(
             f"No settings editor is registered for {component['editor']!r}."
         )
-    parameters = _edit_feedforward_parameters(
-        node_id,
-        config.get("parameters", component["defaults"])
-        if config.get("algorithm") == algorithm
-        else component["defaults"],
-        algorithm,
-    )
     return {
         "kind": "model",
         "family": "DL",
         "algorithm": algorithm,
         "parameters": parameters,
     }
+
+
+def _edit_custom_nn_parameters(node_id: str, old_parameters: dict) -> dict:
+    layers = list(old_parameters.get("layers", []))
+    layer_count = st.number_input(
+        "Custom layers",
+        min_value=0,
+        max_value=20,
+        value=len(layers),
+        step=1,
+        key=f"{node_id}-custom-layer-count",
+    )
+    layers = layers[:layer_count]
+    while len(layers) < layer_count:
+        layers.append({"layer_name": "", "input": "", "output": ""})
+
+    for index, layer in enumerate(layers):
+        with st.expander(f"Custom layer {index + 1}", expanded=True):
+            layer["layer_name"] = st.text_input(
+                "Layer name",
+                value=layer.get("layer_name", ""),
+                key=f"{node_id}-custom-layer-{index}-name",
+            )
+            input_column, output_column = st.columns(2)
+            layer["input"] = input_column.text_input(
+                "Input",
+                value=layer.get("input", ""),
+                key=f"{node_id}-custom-layer-{index}-input",
+            )
+            layer["output"] = output_column.text_input(
+                "Output",
+                value=layer.get("output", ""),
+                key=f"{node_id}-custom-layer-{index}-output",
+            )
+
+    return {"layers": layers}
 
 
 def _edit_feedforward_parameters(
@@ -595,6 +975,37 @@ def _build_schema(state: StreamlitFlowState, configs: dict) -> dict:
                     "parameters": config["parameters"],
                 }
             )
+        elif config["kind"] == "split":
+            components.append(
+                {
+                    "module": DATA_SPLIT_COMPONENT["module"],
+                    "function": DATA_SPLIT_COMPONENT["function"],
+                    "parameters": config["parameters"],
+                }
+            )
+        elif config["kind"] == "training":
+            training_component = DL_TRAINING_COMPONENTS[config["algorithm"]]
+            components.append(
+                {
+                    "module": training_component["module"],
+                    "function": training_component["function"],
+                    "parameters": config["parameters"],
+                }
+            )
+        elif config["kind"] in {"loss", "optimizer", "validation", "prediction"}:
+            component = {
+                "loss": DL_LOSS_COMPONENT,
+                "optimizer": DL_OPTIMIZER_COMPONENT,
+                "validation": DL_VALIDATION_COMPONENT,
+                "prediction": DL_PREDICTION_COMPONENT,
+            }[config["kind"]]
+            components.append(
+                {
+                    "module": component["module"],
+                    "function": component["function"],
+                    "parameters": config["parameters"],
+                }
+            )
         elif config["kind"] == "model":
             if config.get("family", "ML") == "DL":
                 model_component = DL_MODEL_COMPONENTS[config["algorithm"]]
@@ -615,7 +1026,11 @@ def _build_schema(state: StreamlitFlowState, configs: dict) -> dict:
 
 
 def main() -> None:
-    st.set_page_config(page_title="ML Algorithms Studio", page_icon="🧪", layout="wide")
+    st.set_page_config(
+        page_title="ML Algorithms Studio",
+        page_icon=":material/account_tree:",
+        layout="wide",
+    )
     _initialize_session()
 
     st.title("ML Algorithms Studio")
@@ -625,24 +1040,113 @@ def main() -> None:
     )
 
     with workflow_tab:
-        with st.expander("Data and custom-code nodes", expanded=True):
-            add_columns = st.columns(2)
-            if add_columns[0].button("Add data node", use_container_width=True):
-                _add_node("data")
-                st.rerun()
-            if add_columns[1].button(
-                "Add custom code node", use_container_width=True
-            ):
-                _add_node("custom")
-                st.rerun()
-        with st.expander("ML nodes", expanded=True):
-            if st.button("Add ML model node", use_container_width=True):
-                _add_node("model", family="ML")
-                st.rerun()
-        with st.expander("DL nodes", expanded=True):
-            if st.button("Add DL model node", use_container_width=True):
-                _add_node("model", family="DL")
-                st.rerun()
+        with st.container(border=True):
+            st.markdown("#### Add a node")
+            data_column, model_column, training_column, code_column = st.columns(4)
+            with data_column:
+                st.badge("Data", icon=":material/database:", color="blue")
+                if st.button(
+                    "Generate",
+                    key="add-data-node",
+                    icon=":material/add:",
+                    width="stretch",
+                    help="Add a synthetic data source",
+                ):
+                    _add_node("data")
+                    st.rerun()
+                if st.button(
+                    "Load file",
+                    key="add-data-loader-node",
+                    icon=":material/upload_file:",
+                    width="stretch",
+                    help="Add a CSV or JSON data source",
+                ):
+                    _add_node("data", dataset="Load tabular data")
+                    st.rerun()
+                if st.button(
+                    "Split",
+                    key="add-data-split-node",
+                    icon=":material/call_split:",
+                    width="stretch",
+                    help="Add a train/test split after the data source",
+                ):
+                    _add_node("split")
+                    st.rerun()
+            with model_column:
+                st.badge("Models", icon=":material/neurology:", color="violet")
+                if st.button(
+                    "ML model",
+                    key="add-ml-model-node",
+                    icon=":material/insights:",
+                    width="stretch",
+                ):
+                    _add_node("model", family="ML")
+                    st.rerun()
+                if st.button(
+                    "DL model",
+                    key="add-dl-model-node",
+                    icon=":material/memory:",
+                    width="stretch",
+                ):
+                    _add_node("model", family="DL")
+                    st.rerun()
+            with training_column:
+                st.badge("Training", icon=":material/play_arrow:", color="green")
+                if st.button(
+                    "DL training",
+                    key="add-dl-training-node",
+                    icon=":material/fitness_center:",
+                    width="stretch",
+                    help="Add a full-batch, mini-batch, or stochastic training loop",
+                ):
+                    _add_node("training")
+                    st.rerun()
+                if st.button(
+                    "Loss",
+                    key="add-dl-loss-node",
+                    icon=":material/functions:",
+                    width="stretch",
+                    help="Add a PyTorch loss function",
+                ):
+                    _add_node("loss")
+                    st.rerun()
+                if st.button(
+                    "Optimizer",
+                    key="add-dl-optimizer-node",
+                    icon=":material/tune:",
+                    width="stretch",
+                    help="Add a PyTorch optimizer",
+                ):
+                    _add_node("optimizer")
+                    st.rerun()
+            with code_column:
+                st.badge("Inference & code", icon=":material/insights:", color="orange")
+                if st.button(
+                    "Validate",
+                    key="add-dl-validation-node",
+                    icon=":material/check_circle:",
+                    width="stretch",
+                    help="Evaluate a model against held-out data",
+                ):
+                    _add_node("validation")
+                    st.rerun()
+                if st.button(
+                    "Predict",
+                    key="add-dl-prediction-node",
+                    icon=":material/query_stats:",
+                    width="stretch",
+                    help="Generate predictions from a model",
+                ):
+                    _add_node("prediction")
+                    st.rerun()
+                if st.button(
+                    "Custom code",
+                    key="add-custom-code-node",
+                    icon=":material/add:",
+                    width="stretch",
+                ):
+                    _add_node("custom")
+                    st.rerun()
 
         settings_column, canvas_column = st.columns([1, 2.2])
         configs = st.session_state.node_configs
@@ -685,6 +1189,30 @@ def main() -> None:
             elif active_config["kind"] == "model":
                 configs[active_node_id] = _edit_model_node(
                     active_node_id, active_config, configs
+                )
+            elif active_config["kind"] == "split":
+                configs[active_node_id] = _edit_split_node(
+                    active_node_id, active_config
+                )
+            elif active_config["kind"] == "training":
+                configs[active_node_id] = _edit_training_node(
+                    active_node_id, active_config
+                )
+            elif active_config["kind"] == "loss":
+                configs[active_node_id] = _edit_loss_node(
+                    active_node_id, active_config
+                )
+            elif active_config["kind"] == "optimizer":
+                configs[active_node_id] = _edit_optimizer_node(
+                    active_node_id, active_config
+                )
+            elif active_config["kind"] == "validation":
+                configs[active_node_id] = _edit_validation_node(
+                    active_node_id, active_config
+                )
+            elif active_config["kind"] == "prediction":
+                configs[active_node_id] = _edit_prediction_node(
+                    active_node_id, active_config
                 )
             else:
                 st.markdown("#### Custom code node")

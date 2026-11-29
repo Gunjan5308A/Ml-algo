@@ -34,9 +34,7 @@ class FeedForwardModelTests(unittest.TestCase):
 
     def test_dl_node_settings_edit_and_generate_code(self):
         app = AppTest.from_file(str(APP_PATH)).run()
-        next(
-            button for button in app.button if button.label == "Add DL model node"
-        ).click().run()
+        app.button(key="add-dl-model-node").click().run()
 
         node_id = app.session_state["active_node_id"]
         config = app.session_state["node_configs"][node_id]
@@ -67,9 +65,7 @@ class FeedForwardModelTests(unittest.TestCase):
 
     def test_ml_node_uses_existing_component_registry(self):
         app = AppTest.from_file(str(APP_PATH)).run()
-        next(
-            button for button in app.button if button.label == "Add ML model node"
-        ).click().run()
+        app.button(key="add-ml-model-node").click().run()
 
         node_id = app.session_state["active_node_id"]
         config = app.session_state["node_configs"][node_id]

@@ -2,8 +2,15 @@ import json
 from pathlib import Path
 
 from algorithms import PCA, classification, logistic_regression, regression, unsupervised_alg
-from DL import NN, transformer
-from data import generate, visulizer
+from DL import (
+    CustomNN,
+    NN,
+    predict as dl_predict,
+    train as dl_train,
+    transformer,
+    validate as dl_validate,
+)
+from data import data_loader, generate, visulizer
 
 
 _COMPONENT_MODULES = {
@@ -13,8 +20,13 @@ _COMPONENT_MODULES = {
     "algorithms.regression": regression,
     "algorithms.unsupervised_alg": unsupervised_alg,
     "DL.NN": NN,
+    "DL.CustomNN": CustomNN,
+    "DL.train": dl_train,
+    "DL.validate": dl_validate,
+    "DL.predict": dl_predict,
     "DL.transformer": transformer,
     "data.generate": generate,
+    "data.data_loader": data_loader,
     "data.visulizer": visulizer,
 }
 
